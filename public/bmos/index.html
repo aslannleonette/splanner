@@ -2687,6 +2687,17 @@ function _itemAcumSparkPts(it, medsOrdenadas) {
     return qPrevEff>0 ? Math.max(0,Math.min(100, qAcum/qPrevEff*100)) : 0;
   });
 }
+// Indicador de progresso em "bolinhas" (cada bolinha = 10%), cor conforme status
+function dotsHTML(pct, color, n) {
+  n = n || 10;
+  const filled = Math.max(0, Math.min(n, Math.round((pct||0)/100*n)));
+  let html = '<div style="display:flex;gap:1.5px;align-items:center">';
+  for (let i=0; i<n; i++) {
+    html += `<span style="width:4px;height:4px;border-radius:50%;flex-shrink:0;background:${i<filled?color:'var(--bd)'}"></span>`;
+  }
+  html += '</div>';
+  return html;
+}
 function renderMedContent(medId) {
   const med = D.medicoes.find(x=>x.id===medId); if(!med) return;
   const content = document.getElementById('med-content');
@@ -2773,9 +2784,8 @@ function renderMedContent(medId) {
       ? `Item em desconformidade: qtd acumulada (${fmtN(qtdAcum)} ${it.un}) supera o previsto readequado (${fmtN(qtdPrevEff)} ${it.un}) em +${fmtN(qtdAcum-qtdPrevEff)} ${it.un}. Revise a memória de cálculo e as quantidades lançadas.`
       : '';
 
-    // Linha de evolução: verde se >=100%, vermelho se > 100%, laranja se 50–100%, cinza se < 50%
+    // Bolinhas de progresso: verde se >=100%, vermelho se > 100%, laranja se 50–100%, cinza se < 50%
     const sparkColor = pctAcum2 > 1 ? '#dc2626' : pctAcum2 >= 1 ? '#16a34a' : pctAcum2 >= .5 ? 'var(--c2)' : 'var(--tx3)';
-    const itemSparkPts = isLeaf ? _itemAcumSparkPts(it, medsOrdenadas) : null;
     const pctColor = pctAcum2 > 1 ? 'color:var(--red);font-weight:700'
                    : pctAcum2 >= 1 ? 'color:var(--grn);font-weight:700' : '';
     const isDoneRow = isLeaf && pctAcum2 >= 0.9999 && !isNok;
@@ -2802,8 +2812,8 @@ function renderMedContent(medId) {
         ${isLeaf?`<span style="${isNok?'color:#dc2626;font-weight:700':''}">${fmtR(saldo)}</span>`:''}
       </td>
       <td class="num${isLeaf?' col-med':''}${isLeaf&&pctAcum2>0?(isNok?' cell-nok-per':' cell-qper'):''}" style="${pctColor}">
-        ${isLeaf?`<div style="display:flex;align-items:center;gap:4px;justify-content:flex-end">
-          <div style="flex-shrink:0;width:44px;height:18px;color:${sparkColor}" title="Evolução do % acumulado por medição">${sparkSVG(itemSparkPts,44,18,sparkColor)}</div>
+        ${isLeaf?`<div style="display:flex;align-items:center;gap:5px;justify-content:flex-end">
+          <div style="flex-shrink:0" title="% acumulado (cada bolinha = 10%)">${dotsHTML(pctAcum2*100,sparkColor,10)}</div>
           <span>${fmtP2(pctAcum2*100)}</span>
         </div>` : ''}
       </td>
