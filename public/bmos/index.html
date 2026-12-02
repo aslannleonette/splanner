@@ -613,7 +613,10 @@ table.dt{width:100%;border-collapse:collapse;font-size:12px}
   background:linear-gradient(135deg,var(--c1),var(--c2));
   color:#fff;display:flex;align-items:center;justify-content:center;
   font-weight:700;font-size:12px;letter-spacing:.2px;
+  overflow:hidden;
 }
+.obra-row-ic.has-logo{background:#fff;border:1px solid var(--bd)}
+.obra-row-ic img{width:100%;height:100%;object-fit:contain;padding:3px}
 .obra-row-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .obra-row-nome{font-size:13.5px;font-weight:600;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.05px}
 .obra-row-meta{display:flex;gap:12px;font-size:10.5px;color:var(--tx2);flex-wrap:wrap;font-weight:400}
@@ -1293,6 +1296,22 @@ tr.row-done .col-med{background:rgba(22,163,74,.2)!important}
             <div class="fg"><label>CREA do Fiscal</label><input id="ob-crea" placeholder="Nº CREA"></div>
             <div class="fg"><label>ART de Fiscalização</label><input id="ob-art" placeholder="Nº ART"></div>
             <div class="fg"><label>Regime de Execução</label><select id="ob-regime"><option>Por empreitada (global)</option><option>Por empreitada (unitária)</option><option>Tarefa</option></select></div>
+          </div>
+          <hr class="sep">
+          <div class="fg">
+            <label>Brasão / Logo do Cliente (opcional)</label>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <div id="ob-logo-drop-zone" onclick="document.getElementById('ob-logo-input').click()" ondragover="event.preventDefault()" ondrop="handleObraLogoFileDrop(event)" style="width:64px;height:64px;border:1.5px dashed var(--bd);border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;overflow:hidden;background:var(--cg)">
+                <img id="ob-logo-preview" src="" alt="" style="display:none;width:100%;height:100%;object-fit:contain">
+                <svg id="ob-logo-placeholder" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tx3)"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-o btn-sm" onclick="document.getElementById('ob-logo-input').click()">Escolher imagem</button>
+                <button type="button" class="btn btn-d btn-sm" onclick="removeObraLogo()">Remover</button>
+              </div>
+              <input type="file" id="ob-logo-input" accept="image/*" style="display:none" onchange="handleObraLogoFile(event)">
+            </div>
+            <p style="font-size:11px;color:var(--tx3);margin-top:6px">Aparece no lugar das iniciais na lista de obras (ex: brasão da prefeitura).</p>
           </div>
           <hr class="sep">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -2126,6 +2145,12 @@ function renderObra() {
   setV('ob-fiscal', o.fiscal); setV('ob-crea', o.crea);
   setV('ob-art', o.art);
   if (o.regime) document.getElementById('ob-regime').value = o.regime;
+  const obLogoPrev = document.getElementById('ob-logo-preview');
+  const obLogoPh = document.getElementById('ob-logo-placeholder');
+  if (obLogoPrev && obLogoPh) {
+    if (o.logoCliente) { obLogoPrev.src = o.logoCliente; obLogoPrev.style.display = 'block'; obLogoPh.style.display = 'none'; }
+    else { obLogoPrev.src = ''; obLogoPrev.style.display = 'none'; obLogoPh.style.display = 'block'; }
+  }
 }
 function setV(id, val) { const el=document.getElementById(id); if(el) el.value=val||''; }
 function gV(id) { const el=document.getElementById(id); return el?el.value:''; }
@@ -2139,7 +2164,8 @@ function saveObra() {
     os: gV('ob-os'), prazo: parseInt(gV('ob-prazo'))||0,
     inicio: gV('ob-inicio'), conclusao: gV('ob-conclusao'),
     fiscal: gV('ob-fiscal'), crea: gV('ob-crea'),
-    art: gV('ob-art'), regime: gV('ob-regime')
+    art: gV('ob-art'), regime: gV('ob-regime'),
+    logoCliente: D.obra.logoCliente || ''
   };
   save(); updateHeader();
   showToast(' Dados da obra salvos!', 'success');
@@ -2653,6 +2679,14 @@ function renderMed() {
 }
 function selectMed(id) { curMed=id; renderMed(); }
 
+// ── Série (todas as BMs) do % Acumulado de um item, para o gráfico de linha na coluna % Acumulado ──
+function _itemAcumSparkPts(it, medsOrdenadas) {
+  return medsOrdenadas.map(function(m){
+    const qAcum = calcExecAcumUntil(it, m.id);
+    const qPrevEff = getEffectiveQtdPrev(it, m.numero);
+    return qPrevEff>0 ? Math.max(0,Math.min(100, qAcum/qPrevEff*100)) : 0;
+  });
+}
 function renderMedContent(medId) {
   const med = D.medicoes.find(x=>x.id===medId); if(!med) return;
   const content = document.getElementById('med-content');
@@ -2739,8 +2773,9 @@ function renderMedContent(medId) {
       ? `Item em desconformidade: qtd acumulada (${fmtN(qtdAcum)} ${it.un}) supera o previsto readequado (${fmtN(qtdPrevEff)} ${it.un}) em +${fmtN(qtdAcum-qtdPrevEff)} ${it.un}. Revise a memória de cálculo e as quantidades lançadas.`
       : '';
 
-    // Barra: verde se 50–100%, vermelho se > 100%, cinza se < 50%
-    const barCls = pctAcum2 > 1 ? 'r' : pctAcum2 >= 1 ? 'g' : pctAcum2 >= .5 ? '' : 'w';
+    // Linha de evolução: verde se >=100%, vermelho se > 100%, laranja se 50–100%, cinza se < 50%
+    const sparkColor = pctAcum2 > 1 ? '#dc2626' : pctAcum2 >= 1 ? '#16a34a' : pctAcum2 >= .5 ? 'var(--c2)' : 'var(--tx3)';
+    const itemSparkPts = isLeaf ? _itemAcumSparkPts(it, medsOrdenadas) : null;
     const pctColor = pctAcum2 > 1 ? 'color:var(--red);font-weight:700'
                    : pctAcum2 >= 1 ? 'color:var(--grn);font-weight:700' : '';
     const isDoneRow = isLeaf && pctAcum2 >= 0.9999 && !isNok;
@@ -2768,9 +2803,7 @@ function renderMedContent(medId) {
       </td>
       <td class="num${isLeaf?' col-med':''}${isLeaf&&pctAcum2>0?(isNok?' cell-nok-per':' cell-qper'):''}" style="${pctColor}">
         ${isLeaf?`<div style="display:flex;align-items:center;gap:4px;justify-content:flex-end">
-          <div style="flex:1;max-width:44px;min-width:28px">
-            <div class="pw"><div class="pb ${barCls}" style="width:${Math.min(100,pctAcum2*100)}%"></div></div>
-          </div>
+          <div style="flex-shrink:0;width:44px;height:18px;color:${sparkColor}" title="Evolução do % acumulado por medição">${sparkSVG(itemSparkPts,44,18,sparkColor)}</div>
           <span>${fmtP2(pctAcum2*100)}</span>
         </div>` : ''}
       </td>
@@ -6394,6 +6427,43 @@ function switchPerfilTab(tab) {
   });
 }
 
+// ── Brasão/Logo do cliente (por obra) ──
+function handleObraLogoFile(e) {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  readObraLogoFile(f);
+}
+function handleObraLogoFileDrop(e) {
+  e.preventDefault();
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) readObraLogoFile(f);
+}
+function readObraLogoFile(f) {
+  if (!f.type.startsWith('image/')) { showToast('Selecione um arquivo de imagem.','error'); return; }
+  if (f.size > 2*1024*1024) { showToast('Imagem muito grande. Use até 2MB.','error'); return; }
+  const reader = new FileReader();
+  reader.onload = async function(ev) {
+    let _lg = ev.target.result;
+    if (_lg.length > 120*1024) { try{ const _im=await _imgCarregar(_lg); const _e=Math.min(1,480/Math.max(_im.naturalWidth,_im.naturalHeight)); const _c=document.createElement('canvas'); _c.width=Math.round(_im.naturalWidth*_e); _c.height=Math.round(_im.naturalHeight*_e); _c.getContext('2d').drawImage(_im,0,0,_c.width,_c.height); const _o=_c.toDataURL('image/png'); if(_o.length<_lg.length) _lg=_o; }catch(e){} }
+    D.obra.logoCliente = _lg;
+    const prev = document.getElementById('ob-logo-preview');
+    const ph   = document.getElementById('ob-logo-placeholder');
+    if (prev) { prev.src = D.obra.logoCliente; prev.style.display = 'block'; }
+    if (ph)   ph.style.display = 'none';
+    save();
+    showToast('Brasão/logo do cliente salvo!','success');
+  };
+  reader.readAsDataURL(f);
+}
+function removeObraLogo() {
+  D.obra.logoCliente = '';
+  const prev = document.getElementById('ob-logo-preview');
+  const ph   = document.getElementById('ob-logo-placeholder');
+  if (prev) { prev.src = ''; prev.style.display = 'none'; }
+  if (ph)   ph.style.display = 'block';
+  save();
+}
+
 // ── Logo upload ──
 function handleLogoFile(e) {
   const f = e.target.files && e.target.files[0];
@@ -7003,6 +7073,7 @@ function obraRowHTML(obra, opts) {
   const contr = o.contratante || '';
   const local = o.local || '';
   const initials = (nome.trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('') || 'OB').toUpperCase().slice(0,2);
+  const logoCliente = o.logoCliente || '';
   const sparkArr = _obraSparkPoints(d);
   const pctColor = parseFloat(pct)>=100 ? 'var(--grn)' : (parseFloat(pct)>=50 ? 'var(--c2)' : 'var(--yel)');
   const spark = sparkSVG(sparkArr, 88, 30, parseFloat(pct)>=100 ? '#16a34a' : 'var(--c2)');
@@ -7011,7 +7082,7 @@ function obraRowHTML(obra, opts) {
       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
     </button>`;
   return `<div class="obra-row" onclick="${openFn}">
-    <div class="obra-row-ic">${initials}</div>
+    <div class="obra-row-ic${logoCliente?' has-logo':''}">${logoCliente?`<img src="${logoCliente}" alt="">`:initials}</div>
     <div class="obra-row-main">
       <div class="obra-row-nome">${esc2(nome)}</div>
       <div class="obra-row-meta">
