@@ -32,6 +32,7 @@ import {
   unlinkReportFromActivity,
 } from '../lib/supabase'
 import { analisarFluxo } from '../lib/ai'
+import { notifyMaterialCreated, notifyMaterialMovement } from '../lib/telegramNotify'
 import { parseObsList, stringifyObsList, obsListToText } from '../lib/obs'
 
 const STATUS_OPTIONS = [
@@ -1227,7 +1228,10 @@ function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChang
         week: activity.week_start,
         responsible_name: responsavel.trim() || null,
       })
-      if (data) patchList(data)
+      if (data) {
+        patchList(data)
+        notifyMaterialCreated(data.id, userId)
+      }
       setName(''); setQtd(''); setResponsavel('')
     } finally {
       setAdding(false)
@@ -1247,10 +1251,11 @@ function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChang
       const { data, error } = await upsertMaterial({ ...m, received_qty: planned || already, status: 'chegou' })
       if (!error && data) {
         if (delta > 0) {
-          await createMaterialMovement({
+          const { data: mv } = await createMaterialMovement({
             material_id: m.id, project_id: projectId, type: 'entrada',
             quantity: delta, notes: 'Confirmação de chegada', created_by: userId,
           })
+          if (mv?.id) notifyMaterialMovement(mv.id)
         }
         patchList(data)
       }
@@ -1269,12 +1274,13 @@ function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChang
       const status = planned > 0 && received >= planned ? 'chegou' : 'parcial'
       const { data, error } = await upsertMaterial({ ...m, received_qty: received, status })
       if (!error && data) {
-        await createMaterialMovement({
+        const { data: mv } = await createMaterialMovement({
           material_id: m.id, project_id: projectId, type: 'entrada',
           quantity: qty, notes: null, created_by: userId,
         })
         patchList(data)
         setMoveQty(q => ({ ...q, [m.id]: '' }))
+        if (mv?.id) notifyMaterialMovement(mv.id)
       }
     } finally {
       setBusyId(null)
@@ -1289,12 +1295,13 @@ function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChang
       const used = (Number(m.used_qty) || 0) + qty
       const { data, error } = await upsertMaterial({ ...m, used_qty: used })
       if (!error && data) {
-        await createMaterialMovement({
+        const { data: mv } = await createMaterialMovement({
           material_id: m.id, project_id: projectId, type: 'saida',
           quantity: qty, notes: 'Uso na etapa', created_by: userId,
         })
         patchList(data)
         setMoveQty(q => ({ ...q, [m.id]: '' }))
+        if (mv?.id) notifyMaterialMovement(mv.id)
       }
     } finally {
       setBusyId(null)
@@ -1347,7 +1354,7 @@ function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChang
               {noStock && <Badge label="Sem estoque" bg={C.redLight} cor={C.red} />}
               {!noStock && lowStock && <Badge label="Estoque baixo" bg={C.amberLight} cor={C.amber} />}
             </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <Input
                 style={{ width: 70 }}
                 type="number"
@@ -1356,8 +1363,10 @@ function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChang
                 value={moveQty[m.id] || ''}
                 onChange={e => setMoveQty(q => ({ ...q, [m.id]: e.target.value }))}
               />
-              <Btn size="sm" variant="success" icon="download" disabled={busyId === m.id} onClick={() => registerEntrada(m)}>Entrada</Btn>
-              <Btn size="sm" variant="danger" icon="upload" disabled={busyId === m.id} onClick={() => registerSaida(m)}>Uso/Saída</Btn>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <Btn size="sm" variant="success" icon="download" disabled={busyId === m.id} onClick={() => registerEntrada(m)} style={{ flex: 1 }}>Entrada</Btn>
+                <Btn size="sm" variant="danger" icon="upload" disabled={busyId === m.id} onClick={() => registerSaida(m)} style={{ flex: 1 }}>Uso/Saída</Btn>
+              </div>
             </div>
           </div>
         )

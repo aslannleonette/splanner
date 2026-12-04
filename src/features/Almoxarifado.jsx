@@ -8,6 +8,7 @@ import {
   fetchProjectMovements,
 } from '../lib/supabase'
 import { computeMaterialTracking, computeMaterialAlerts } from '../lib/reportInsights'
+import { notifyMaterialCreated, notifyMaterialMovement, notifyMaterialEdited } from '../lib/telegramNotify'
 
 const MOVE_CFG = {
   entrada: { label: 'Entrada', cor: C.green, bg: C.greenLight, icon: 'download' },
@@ -38,6 +39,9 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
   const [busyId, setBusyId] = useState(null)
   const [movements, setMovements] = useState(null)
   const [showHistory, setShowHistory] = useState(false)
+  const [editingId, setEditingId] = useState(null)
+  const [editDraft, setEditDraft] = useState({})
+  const [savingEdit, setSavingEdit] = useState(false)
 
   useEffect(() => { loadMovements() }, [projectId]) // eslint-disable-line
   async function loadMovements() {
@@ -86,6 +90,7 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
         patchList(data)
         setName(''); setGroupName(''); setActivityId(''); setQuantity(''); setResponsavel('')
         setShowForm(false)
+        notifyMaterialCreated(data.id, userId)
       }
     } finally {
       setSaving(false)
@@ -98,6 +103,44 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
     removeFromList(m.id)
   }
 
+  function startEdit(m) {
+    setEditingId(m.id)
+    setEditDraft({
+      name: m.name || '',
+      group_name: m.group_name || '',
+      activity_id: m.activity_id || '',
+      quantity: m.quantity ?? '',
+      unit: m.unit || 'un',
+      responsible_name: m.responsible_name || '',
+    })
+  }
+  function cancelEdit() {
+    setEditingId(null)
+    setEditDraft({})
+  }
+  async function saveEdit(m) {
+    if (!editDraft.name?.trim()) return
+    setSavingEdit(true)
+    try {
+      const { data, error } = await upsertMaterial({
+        ...m,
+        name: editDraft.name.trim(),
+        group_name: editDraft.group_name?.trim() || null,
+        activity_id: editDraft.activity_id || null,
+        quantity: Number(editDraft.quantity) || 0,
+        unit: editDraft.unit,
+        responsible_name: editDraft.responsible_name?.trim() || null,
+      })
+      if (!error && data) {
+        patchList(data)
+        cancelEdit()
+        notifyMaterialEdited(data.id, userId)
+      }
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
   // Confirma a chegada total prevista (completa o recebido até a quantidade planejada)
   async function confirmArrival(m) {
     setBusyId(m.id)
@@ -108,11 +151,12 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
       const { data, error } = await upsertMaterial({ ...m, received_qty: planned || already, status: 'chegou' })
       if (!error && data) {
         if (delta > 0) {
-          await createMaterialMovement({
+          const { data: mv } = await createMaterialMovement({
             material_id: m.id, project_id: projectId, type: 'entrada',
             quantity: delta, notes: 'Confirmação de chegada', created_by: userId,
           })
           loadMovements()
+          if (mv?.id) notifyMaterialMovement(mv.id)
         }
         patchList(data)
       }
@@ -132,13 +176,14 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
       const status = planned > 0 && received >= planned ? 'chegou' : 'parcial'
       const { data, error } = await upsertMaterial({ ...m, received_qty: received, status })
       if (!error && data) {
-        await createMaterialMovement({
+        const { data: mv } = await createMaterialMovement({
           material_id: m.id, project_id: projectId, type: 'entrada',
           quantity: qty, notes: null, created_by: userId,
         })
         patchList(data)
         setMoveQty(q => ({ ...q, [m.id]: '' }))
         loadMovements()
+        if (mv?.id) notifyMaterialMovement(mv.id)
       }
     } finally {
       setBusyId(null)
@@ -154,13 +199,14 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
       const used = (Number(m.used_qty) || 0) + qty
       const { data, error } = await upsertMaterial({ ...m, used_qty: used })
       if (!error && data) {
-        await createMaterialMovement({
+        const { data: mv } = await createMaterialMovement({
           material_id: m.id, project_id: projectId, type: 'saida',
           quantity: qty, notes: 'Uso na obra', created_by: userId,
         })
         patchList(data)
         setMoveQty(q => ({ ...q, [m.id]: '' }))
         loadMovements()
+        if (mv?.id) notifyMaterialMovement(mv.id)
       }
     } finally {
       setBusyId(null)
@@ -321,6 +367,9 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
                     <Icon name="check" size={12} color={C.green} /> Chegada total
                   </button>
                 )}
+                <button onClick={() => startEdit(m)} title="Editar material" style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.gray500 }}>
+                  <Icon name="edit" size={14} />
+                </button>
                 <button onClick={() => handleDelete(m)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.red }}>
                   <Icon name="trash" size={14} />
                 </button>
@@ -335,22 +384,72 @@ export default function Almoxarifado({ projectId, activities = [], materials = [
                 {m.week && <span>Semana prevista: <strong style={{ color: C.black }}>S{m.week}</strong></span>}
               </div>
 
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Input
-                  style={{ width: 90 }}
-                  type="number"
-                  min={0}
-                  placeholder="Qtd"
-                  value={moveQty[m.id] || ''}
-                  onChange={e => setMoveQty(q => ({ ...q, [m.id]: e.target.value }))}
-                />
-                <Btn size="sm" variant="success" icon="download" disabled={busyId === m.id} onClick={() => registerEntrada(m)}>
-                  Registrar entrada
-                </Btn>
-                <Btn size="sm" variant="danger" icon="upload" disabled={busyId === m.id} onClick={() => registerSaida(m)}>
-                  Registrar uso / saída
-                </Btn>
-              </div>
+              {editingId === m.id ? (
+                <div style={{ background: C.gray50 || C.gray100, border: `1px solid ${C.gray200}`, borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ flex: 2, minWidth: 160 }}>
+                      <Label>Material</Label>
+                      <Input value={editDraft.name} onChange={e => setEditDraft(d => ({ ...d, name: e.target.value }))} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 120 }}>
+                      <Label>Grupo</Label>
+                      <Input value={editDraft.group_name} onChange={e => setEditDraft(d => ({ ...d, group_name: e.target.value }))} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 160 }}>
+                      <Label>Etapa vinculada</Label>
+                      <Select value={editDraft.activity_id} onChange={e => setEditDraft(d => ({ ...d, activity_id: e.target.value }))}>
+                        <option value="">Sem etapa (uso geral)</option>
+                        {activities.filter(a => a.name).map(a => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                      </Select>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ width: 100 }}>
+                      <Label>Qtd. prevista</Label>
+                      <Input type="number" min={0} value={editDraft.quantity} onChange={e => setEditDraft(d => ({ ...d, quantity: e.target.value }))} />
+                    </div>
+                    <div style={{ width: 90 }}>
+                      <Label>Unidade</Label>
+                      <Select value={editDraft.unit} onChange={e => setEditDraft(d => ({ ...d, unit: e.target.value }))}>
+                        {UNIDADES.map(u => <option key={u} value={u}>{u}</option>)}
+                      </Select>
+                    </div>
+                    <div style={{ flex: 1, minWidth: 160 }}>
+                      <Label>Responsável</Label>
+                      <Input value={editDraft.responsible_name} onChange={e => setEditDraft(d => ({ ...d, responsible_name: e.target.value }))} />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <Btn size="sm" icon="check" disabled={savingEdit || !editDraft.name?.trim()} onClick={() => saveEdit(m)} style={{ flex: 1 }}>
+                      {savingEdit ? 'Salvando...' : 'Salvar edição'}
+                    </Btn>
+                    <Btn size="sm" variant="ghost" onClick={cancelEdit} style={{ flex: 1 }}>
+                      Cancelar
+                    </Btn>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <Input
+                    style={{ width: 90 }}
+                    type="number"
+                    min={0}
+                    placeholder="Qtd"
+                    value={moveQty[m.id] || ''}
+                    onChange={e => setMoveQty(q => ({ ...q, [m.id]: e.target.value }))}
+                  />
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <Btn size="sm" variant="success" icon="download" disabled={busyId === m.id} onClick={() => registerEntrada(m)} style={{ flex: 1 }}>
+                      Registrar entrada
+                    </Btn>
+                    <Btn size="sm" variant="danger" icon="upload" disabled={busyId === m.id} onClick={() => registerSaida(m)} style={{ flex: 1 }}>
+                      Registrar uso / saída
+                    </Btn>
+                  </div>
+                </div>
+              )}
             </div>
           )
         })}
