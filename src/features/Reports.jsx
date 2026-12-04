@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { C, FONT_BODY, FONT_DISPLAY } from '../tokens'
 import { Btn, Badge, Alert, Spinner, Empty, Icon } from '../components/ui'
 import { calcCurrentWeek } from '../components/Gantt'
+import PhotoReportModal from './PhotoReportModal'
 import {
   exportPDF,
   exportExcel,
@@ -172,6 +173,7 @@ export default function Reports({ project, activities = [], materials = [], rdos
   const [loadingXLSX, setLoadingXLSX] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
+  const [photoModalOpen, setPhotoModalOpen] = useState(false)
 
   const currentWeek = project?.start_date ? calcCurrentWeek(project.start_date) : (project?.current_week || 1)
 
@@ -364,7 +366,56 @@ export default function Reports({ project, activities = [], materials = [], rdos
           onSave={handleSaveExcel}
           loading={loadingXLSX}
         />
+
+        {/* Relatório Fotográfico — escolhe fotos do VisuObra */}
+        <div style={{
+          background: C.white,
+          border: `1px solid ${C.gray200}`,
+          borderRadius: 10,
+          padding: '20px 24px',
+          fontFamily: FONT_BODY,
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+            <div style={{
+              width: 44, height: 44,
+              background: C.amberLight || C.gray100,
+              borderRadius: 10,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              flexShrink: 0, fontSize: 20,
+            }}>
+              📸
+            </div>
+            <div>
+              <div style={{
+                fontFamily: FONT_DISPLAY,
+                fontWeight: 700,
+                fontSize: 16,
+                color: C.black,
+                letterSpacing: '0.03em',
+              }}>
+                Relatório Fotográfico
+              </div>
+              <Badge label="VISUOBRA" cor={C.orange} bg={C.amberLight || C.gray100} />
+            </div>
+          </div>
+
+          <div style={{ fontSize: 13, color: C.gray500, lineHeight: 1.5, marginBottom: 16 }}>
+            Escolha fotos da obra conectada ao VisuObra e gere um PDF fotográfico pronto para envio ao cliente.
+          </div>
+
+          <Btn variant="primary" icon="file" size="sm" onClick={() => setPhotoModalOpen(true)}>
+            Selecionar fotos e gerar
+          </Btn>
+        </div>
       </div>
+
+      <PhotoReportModal
+        open={photoModalOpen}
+        onClose={() => setPhotoModalOpen(false)}
+        project={project}
+        userId={userId}
+        onSaved={(report) => setSavedReports(prev => [report, ...prev])}
+      />
 
       {/* Saved reports */}
       <div>
