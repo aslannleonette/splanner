@@ -120,8 +120,10 @@ export const fetchMaterials = (projectId) =>
     .order('week')
 
 export const upsertMaterial = (data) => {
-  // Strip virtual/enriched fields that don't exist in the DB
-  const { activity_name, ...rest } = data
+  // Strip virtual/enriched fields that don't exist in the DB — computeMaterialTracking()
+  // (reportInsights.js) adds saldo/pctReceived to materials rendered in Almoxarifado.jsx,
+  // and callers there pass that enriched object straight through via {...m}.
+  const { activity_name, saldo, pctReceived, ...rest } = data
   const row = { ...rest }
   if (row.activity_id === '' || row.activity_id === undefined) row.activity_id = null
   return supabase.from('materials').upsert(row, { onConflict: 'id' }).select().single()
