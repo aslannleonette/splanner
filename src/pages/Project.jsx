@@ -20,6 +20,7 @@ import Gantt, { calcCurrentWeek } from '../components/Gantt'
 import SCurve from '../components/SCurve'
 import EditActivities from '../features/EditActivities'
 import Flowchart from '../features/Flowchart'
+import Almoxarifado from '../features/Almoxarifado'
 import Collaborators from '../features/Collaborators'
 import Reports from '../features/Reports'
 import VisuObra from '../features/VisuObra'
@@ -31,6 +32,7 @@ const TABS = [
   { key: 'scurve',        label: 'Curva S',        icon: 'chart'         },
   { key: 'editar',        label: 'Editar',         icon: 'edit'          },
   { key: 'fluxo',         label: 'Fluxograma',     icon: 'flow'          },
+  { key: 'almoxarifado',  label: 'Materiais',      icon: 'package'       },
   { key: 'colaboradores', label: 'Colaboradores',  icon: 'users'         },
   { key: 'visuobra',      label: 'VisuObra',        icon: 'camera'        },
   { key: 'relatorios',    label: 'Relatórios',     icon: 'file'          },
@@ -41,7 +43,7 @@ const TABS = [
 const MOBILE_PROJ_NAV = [
   { key: 'obras',      icon: 'construction', label: 'Obras'      },
   { key: 'cronograma', icon: 'calendar',     label: 'Cronograma' },
-  { key: 'fluxo',      icon: 'flow',         label: 'Fluxograma' },
+  { key: 'fluxo',       icon: 'flow',         label: 'Fluxograma' },
   { key: 'relatorios', icon: 'file',         label: 'Relatórios' },
 ]
 
@@ -187,6 +189,15 @@ export default function Project() {
       })
       return next
     })
+  }
+
+  // ─── Materiais / Almoxarifado ─────────────────────────────────────────────
+  // Materiais são manipulados tanto no Fluxograma (aba Materiais de cada
+  // etapa) quanto na aba própria de Almoxarifado — ambos chamam este handler
+  // depois de persistir no banco, pra manter o estado local único em sincronia
+  // em todas as telas (badges do Fluxograma, Relatórios, etc.).
+  function handleMaterialsChange(updatedMaterials) {
+    setMaterials(updatedMaterials)
   }
 
   async function handleSaveAiLog(logData) {
@@ -501,6 +512,18 @@ export default function Project() {
             onActivityCreated={handleActivityCreated}
             onActivityDeleted={handleActivityDeleted}
             onSaveAiLog={handleSaveAiLog}
+            onMaterialsChange={handleMaterialsChange}
+          />
+        )}
+
+        {tab === 'almoxarifado' && (
+          <Almoxarifado
+            projectId={id}
+            activities={activities}
+            materials={materials}
+            currentWeek={currentWeek}
+            userId={user?.id}
+            onMaterialsChange={handleMaterialsChange}
           />
         )}
 

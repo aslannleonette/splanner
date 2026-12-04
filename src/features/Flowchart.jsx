@@ -26,6 +26,7 @@ import {
   upsertMaterial,
   deleteMaterial,
   updateMaterialStatus,
+  createMaterialMovement,
   fetchReports,
   linkReportToActivity,
   unlinkReportFromActivity,
@@ -235,6 +236,21 @@ function ActivityNode({ data }) {
           +
         </button>
       )}
+      {data.onOpenMateriais && (
+        <button
+          onClick={(e) => { e.stopPropagation(); data.onOpenMateriais(a) }}
+          title="Materiais desta etapa (almoxarifado)"
+          style={{
+            position: 'absolute', top: '50%', left: -16, transform: 'translateY(-50%)',
+            width: 26, height: 26, borderRadius: '50%', border: `2px solid ${C.white}`,
+            background: matsUrgent ? C.red : C.black, color: C.white, cursor: 'pointer', zIndex: 5,
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
+          }}
+        >
+          <Icon name="package" size={13} color={C.white} />
+        </button>
+      )}
     </div>
   )
 }
@@ -306,7 +322,7 @@ function buildBalloons(a, pos, mats) {
 }
 
 // ─── Main component ─────────────────────────────────────────────────────────
-export default function Flowchart({ projectId, userId, project, activities = [], materials = [], currentWeek, aiLogs = [], onActivityPatch, onActivityCreated, onActivityDeleted, onSaveAiLog }) {
+export default function Flowchart({ projectId, userId, project, activities = [], materials = [], currentWeek, aiLogs = [], onActivityPatch, onActivityCreated, onActivityDeleted, onSaveAiLog, onMaterialsChange }) {
   const positions = useMemo(() => layout(activities), [activities])
 
   const materialsByActivity = useMemo(() => {
@@ -331,6 +347,7 @@ export default function Flowchart({ projectId, userId, project, activities = [],
         materials: materialsByActivity[a.id] || [],
         hasDependents: hasDependentsSet.has(a.id),
         onOpen: (act) => { setOpenTab('geral'); setOpenNode(act) },
+        onOpenMateriais: (act) => { setOpenTab('mat'); setOpenNode(act) },
         onInsertAfter: (act) => handleInsertAfter(act),
       },
     }))
@@ -781,6 +798,7 @@ export default function Flowchart({ projectId, userId, project, activities = [],
           initialTab={openTab}
           onClose={() => setOpenNode(null)}
           onPatch={(patch) => onActivityPatch?.(openNode.id, patch)}
+          onMaterialsChange={onMaterialsChange}
           onDelete={async () => {
             if (!confirm(`Excluir a etapa "${openNode.name}"? As setas que dependem dela também serão removidas.`)) return
             await deleteActivity(openNode.id)
@@ -873,7 +891,7 @@ const DETAIL_TABS = [
   { key: 'rel',     label: 'Relatório',   icon: 'chart'   },
 ]
 
-function NodeDetail({ activity, allActivities, materials, projectId, userId, initialTab, onClose, onPatch, onDelete }) {
+function NodeDetail({ activity, allActivities, materials, projectId, userId, initialTab, onClose, onPatch, onDelete, onMaterialsChange }) {
   const [tab, setTab] = useState(initialTab || 'geral')
   useEffect(() => { if (initialTab) setTab(initialTab) }, [initialTab])
   const [form, setForm] = useState({
@@ -1118,7 +1136,7 @@ function NodeDetail({ activity, allActivities, materials, projectId, userId, ini
         )}
 
         {tab === 'equipe' && <EquipeTab activity={activity} onPatch={onPatch} />}
-        {tab === 'mat' && <MateriaisTab activity={activity} materials={materials} projectId={projectId} />}
+        {tab === 'mat' && <MateriaisTab activity={activity} materials={materials} projectId={projectId} userId={userId} onMaterialsChange={onMaterialsChange} />}
         {tab === 'docs' && <DocsTab activity={activity} projectId={projectId} userId={userId} />}
         {tab === 'rel' && <RelatorioTab activity={activity} projectId={projectId} />}
       </div>
@@ -1174,15 +1192,26 @@ function EquipeTab({ activity, onPatch }) {
   )
 }
 
-// ─── Materiais da etapa ──────────────────────────────────────────────────────
-function MateriaisTab({ activity, materials, projectId }) {
+// ─── Materiais da etapa (almoxarifado embutido) ──────────────────────────────
+function MateriaisTab({ activity, materials, projectId, userId, onMaterialsChange }) {
   const mine = materials.filter(m => m.activity_id === activity.id)
-  const [list, setList] = useState(mine)
   const [name, setName] = useState('')
   const [qtd, setQtd] = useState('')
   const [unit, setUnit] = useState('un')
   const [responsavel, setResponsavel] = useState('')
   const [adding, setAdding] = useState(false)
+  const [moveQty, setMoveQty] = useState({})
+  const [busyId, setBusyId] = useState(null)
+
+  function patchList(updated) {
+    const next = materials.some(m => m.id === updated.id)
+      ? materials.map(m => m.id === updated.id ? updated : m)
+      : [...materials, updated]
+    onMaterialsChange?.(next)
+  }
+  function removeFromList(id) {
+    onMaterialsChange?.(materials.filter(m => m.id !== id))
+  }
 
   async function addMaterial() {
     if (!name.trim()) return
@@ -1198,7 +1227,7 @@ function MateriaisTab({ activity, materials, projectId }) {
         week: activity.week_start,
         responsible_name: responsavel.trim() || null,
       })
-      if (data) setList(l => [...l, data])
+      if (data) patchList(data)
       setName(''); setQtd(''); setResponsavel('')
     } finally {
       setAdding(false)
@@ -1206,41 +1235,130 @@ function MateriaisTab({ activity, materials, projectId }) {
   }
   async function removeMaterial(id) {
     await deleteMaterial(id)
-    setList(l => l.filter(m => m.id !== id))
+    removeFromList(id)
   }
-  async function confirmMaterial(id) {
-    const { data, error } = await updateMaterialStatus(id, 'chegou')
-    if (!error) setList(l => l.map(m => m.id === id ? (data || { ...m, status: 'chegou' }) : m))
+  // Confirma a chegada total prevista (completa o recebido até a quantidade planejada)
+  async function confirmMaterial(m) {
+    setBusyId(m.id)
+    try {
+      const already = Number(m.received_qty) || 0
+      const planned = Number(m.quantity) || 0
+      const delta = Math.max(0, planned - already)
+      const { data, error } = await upsertMaterial({ ...m, received_qty: planned || already, status: 'chegou' })
+      if (!error && data) {
+        if (delta > 0) {
+          await createMaterialMovement({
+            material_id: m.id, project_id: projectId, type: 'entrada',
+            quantity: delta, notes: 'Confirmação de chegada', created_by: userId,
+          })
+        }
+        patchList(data)
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+  // Registra entrada parcial no almoxarifado (chegou X do material no canteiro)
+  async function registerEntrada(m) {
+    const qty = Number(moveQty[m.id])
+    if (!qty || qty <= 0) return
+    setBusyId(m.id)
+    try {
+      const received = (Number(m.received_qty) || 0) + qty
+      const planned = Number(m.quantity) || 0
+      const status = planned > 0 && received >= planned ? 'chegou' : 'parcial'
+      const { data, error } = await upsertMaterial({ ...m, received_qty: received, status })
+      if (!error && data) {
+        await createMaterialMovement({
+          material_id: m.id, project_id: projectId, type: 'entrada',
+          quantity: qty, notes: null, created_by: userId,
+        })
+        patchList(data)
+        setMoveQty(q => ({ ...q, [m.id]: '' }))
+      }
+    } finally {
+      setBusyId(null)
+    }
+  }
+  // Registra uso/saída do material (consumido nesta etapa)
+  async function registerSaida(m) {
+    const qty = Number(moveQty[m.id])
+    if (!qty || qty <= 0) return
+    setBusyId(m.id)
+    try {
+      const used = (Number(m.used_qty) || 0) + qty
+      const { data, error } = await upsertMaterial({ ...m, used_qty: used })
+      if (!error && data) {
+        await createMaterialMovement({
+          material_id: m.id, project_id: projectId, type: 'saida',
+          quantity: qty, notes: 'Uso na etapa', created_by: userId,
+        })
+        patchList(data)
+        setMoveQty(q => ({ ...q, [m.id]: '' }))
+      }
+    } finally {
+      setBusyId(null)
+    }
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ fontSize: 12, color: C.gray500 }}>Materiais previstos/usados nesta etapa. Dê o OK quando o material chegar pra sair da pendência.</div>
-      {list.length === 0 && <Empty icon="package" text="Nenhum material vinculado" />}
-      {list.map(m => {
+      <div style={{ fontSize: 12, color: C.gray500 }}>
+        Materiais previstos/usados nesta etapa — controle de almoxarifado (entrada, saída/uso). Veja todos os materiais da obra na aba <strong>Materiais</strong> do projeto.
+      </div>
+      {mine.length === 0 && <Empty icon="package" text="Nenhum material vinculado" />}
+      {mine.map(m => {
         const sm = STATUS_MAT[m.status] || STATUS_MAT.pendente
         const pending = m.status !== 'chegou'
+        const planned = Number(m.quantity) || 0
+        const received = Number(m.received_qty) || 0
+        const used = Number(m.used_qty) || 0
+        const saldo = Math.max(0, received - used)
+        const lowStock = planned > 0 && received > 0 && saldo > 0 && saldo <= planned * 0.1
+        const noStock = received > 0 && saldo <= 0
         return (
-          <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: C.gray50, borderRadius: 6 }}>
-            <Icon name="package" size={14} color={C.gray500} />
-            <div style={{ flex: 1, fontSize: 13, color: C.black }}>{m.name} — {m.quantity} {m.unit}{m.responsible_name ? ` · Resp.: ${m.responsible_name}` : ''}</div>
-            <Badge label={sm.label} bg={sm.bg} cor={sm.cor} />
-            {pending && (
-              <button
-                onClick={() => confirmMaterial(m.id)}
-                title="Confirmar chegada do material (OK)"
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 4, border: 'none', cursor: 'pointer',
-                  background: C.greenLight, color: C.green, borderRadius: 6, padding: '4px 8px',
-                  fontSize: 11, fontWeight: 700,
-                }}
-              >
-                <Icon name="check" size={12} color={C.green} /> OK
+          <div key={m.id} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '8px 10px', background: C.gray50, borderRadius: 6 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Icon name="package" size={14} color={C.gray500} />
+              <div style={{ flex: 1, fontSize: 13, color: C.black }}>
+                {m.name} — {planned} {m.unit}{m.responsible_name ? ` · Resp.: ${m.responsible_name}` : ''}
+              </div>
+              <Badge label={sm.label} bg={sm.bg} cor={sm.cor} />
+              {pending && (
+                <button
+                  onClick={() => confirmMaterial(m)}
+                  disabled={busyId === m.id}
+                  title="Confirmar chegada total prevista"
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 4, border: 'none', cursor: 'pointer',
+                    background: C.greenLight, color: C.green, borderRadius: 6, padding: '4px 8px',
+                    fontSize: 11, fontWeight: 700,
+                  }}
+                >
+                  <Icon name="check" size={12} color={C.green} /> OK
+                </button>
+              )}
+              <button onClick={() => removeMaterial(m.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.red }}>
+                <Icon name="x" size={14} />
               </button>
-            )}
-            <button onClick={() => removeMaterial(m.id)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: C.red }}>
-              <Icon name="x" size={14} />
-            </button>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: C.gray500, flexWrap: 'wrap' }}>
+              <span>Saldo em obra: <strong style={{ color: noStock ? C.red : lowStock ? C.amber : C.black }}>{saldo} {m.unit}</strong></span>
+              {noStock && <Badge label="Sem estoque" bg={C.redLight} cor={C.red} />}
+              {!noStock && lowStock && <Badge label="Estoque baixo" bg={C.amberLight} cor={C.amber} />}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <Input
+                style={{ width: 70 }}
+                type="number"
+                min={0}
+                placeholder="Qtd"
+                value={moveQty[m.id] || ''}
+                onChange={e => setMoveQty(q => ({ ...q, [m.id]: e.target.value }))}
+              />
+              <Btn size="sm" variant="success" icon="download" disabled={busyId === m.id} onClick={() => registerEntrada(m)}>Entrada</Btn>
+              <Btn size="sm" variant="danger" icon="upload" disabled={busyId === m.id} onClick={() => registerSaida(m)}>Uso/Saída</Btn>
+            </div>
           </div>
         )
       })}
