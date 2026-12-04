@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { C, FONT_BODY, FONT_DISPLAY } from '../tokens'
 import { Btn, Badge, Alert, Spinner, Empty, Icon } from '../components/ui'
+import { calcCurrentWeek } from '../components/Gantt'
 import {
   exportPDF,
   exportExcel,
@@ -15,6 +16,7 @@ import {
   fetchReports,
   deleteReport,
   getReportUrl,
+  fetchProjectMovements,
 } from '../lib/supabase'
 
 const REPORT_TYPE_CFG = {
@@ -164,14 +166,20 @@ function SavedReportRow({ report, onDownload, onDelete }) {
 
 export default function Reports({ project, activities = [], materials = [], rdos = [], baselines = [], userId }) {
   const [savedReports, setSavedReports] = useState([])
+  const [movements, setMovements] = useState([])
   const [loading, setLoading] = useState(false)
   const [loadingPDF, setLoadingPDF] = useState(false)
   const [loadingXLSX, setLoadingXLSX] = useState(false)
   const [error, setError] = useState('')
   const [msg, setMsg] = useState('')
 
+  const currentWeek = project?.start_date ? calcCurrentWeek(project.start_date) : (project?.current_week || 1)
+
   useEffect(() => {
-    if (project?.id) loadReports()
+    if (project?.id) {
+      loadReports()
+      loadMovements()
+    }
   }, [project?.id])
 
   async function loadReports() {
@@ -187,18 +195,27 @@ export default function Reports({ project, activities = [], materials = [], rdos
     }
   }
 
+  async function loadMovements() {
+    try {
+      const { data } = await fetchProjectMovements(project.id)
+      setMovements(data || [])
+    } catch {
+      setMovements([])
+    }
+  }
+
   function getFileName(type) {
     const date = new Date().toLocaleDateString('pt-BR').replace(/\//g, '-')
     const name = (project.name || 'obra').replace(/[^a-z0-9]/gi, '_').toLowerCase()
     return type === 'pdf'
-      ? `${name}_relatorio_${date}.pdf`
+      ? `${name}_relatorio_completo_${date}.pdf`
       : `${name}_planilha_${date}.xlsx`
   }
 
   async function handleDownloadPDF() {
     setLoadingPDF(true)
     try {
-      const doc = exportPDF(project, activities, materials, rdos, baselines)
+      const doc = exportPDF(project, activities, materials, rdos, baselines, movements, currentWeek)
       downloadPDF(doc, getFileName('pdf'))
     } catch (err) {
       setError(err.message || 'Erro ao gerar PDF.')
@@ -212,7 +229,7 @@ export default function Reports({ project, activities = [], materials = [], rdos
     setError('')
     setMsg('')
     try {
-      const doc = exportPDF(project, activities, materials, rdos, baselines)
+      const doc = exportPDF(project, activities, materials, rdos, baselines, movements, currentWeek)
       const blob = docToBlob(doc)
       const fileName = getFileName('pdf')
       const { path } = await uploadReport(project.id, fileName, blob)
@@ -238,7 +255,7 @@ export default function Reports({ project, activities = [], materials = [], rdos
   async function handleDownloadExcel() {
     setLoadingXLSX(true)
     try {
-      const wb = exportExcel(project, activities, materials, rdos)
+      const wb = exportExcel(project, activities, materials, rdos, movements, currentWeek)
       downloadExcel(wb, getFileName('excel'))
     } catch (err) {
       setError(err.message || 'Erro ao gerar Excel.')
@@ -252,7 +269,7 @@ export default function Reports({ project, activities = [], materials = [], rdos
     setError('')
     setMsg('')
     try {
-      const wb = exportExcel(project, activities, materials, rdos)
+      const wb = exportExcel(project, activities, materials, rdos, movements, currentWeek)
       const blob = wbToBlob(wb)
       const fileName = getFileName('excel')
       const { path } = await uploadReport(project.id, fileName, blob)
@@ -330,8 +347,8 @@ export default function Reports({ project, activities = [], materials = [], rdos
         marginBottom: 32,
       }}>
         <ReportCard
-          title="Relatório de Obra"
-          description="Documento PDF completo com cronograma de atividades, materiais, RDOs e indicadores de avanço. Ideal para envio ao cliente ou arquivo."
+          title="Relatório Completo da Obra"
+          description="PDF com resumo executivo, cronograma e apontamentos, próximas etapas, mão de obra e equipamentos em campo, previsão de término por atividade, alertas de materiais em canteiro, acompanhamento de estoque e RDOs. Pronto para envio ao cliente."
           type="pdf"
           icon="file"
           onGenerate={handleDownloadPDF}
@@ -340,7 +357,7 @@ export default function Reports({ project, activities = [], materials = [], rdos
         />
         <ReportCard
           title="Planilha de Controle"
-          description="Arquivo Excel com abas separadas para cronograma, materiais e RDOs. Formato editável para análise e controle interno."
+          description="Arquivo Excel com abas separadas para cronograma (com apontamentos), próximas etapas, equipe e equipamentos, previsão de término, materiais, movimentações de estoque e RDOs. Formato editável para análise interna."
           type="excel"
           icon="chart"
           onGenerate={handleDownloadExcel}
