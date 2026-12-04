@@ -65,6 +65,7 @@ const PROFISSOES = [
 ]
 
 const EQUIPAMENTOS = [
+  'Trena',
   'Matelete',
   'Martelete de Impacto',
   'Martelo',
@@ -94,7 +95,53 @@ const EQUIPAMENTOS = [
   'GPS RTK',
   'Drone',
   'Balde',
+  // Hidráulica (encanador)
+  'Chave de Grifo',
+  'Solda PVC / Maçarico',
+  'Fita Veda-Rosca',
+  'Rosqueadora de Tubos',
+  // Elétrica (eletricista)
+  'Alicate Universal',
+  'Multímetro',
+  'Detector de Tensão',
+  'Alicate Amperímetro',
+  // Pintura
+  'Rolo e Pincel',
+  'Compressor/Pistola de Pintura',
+  'Lixadeira',
+  // Alvenaria/revestimento
+  'Colher de Pedreiro',
+  'Desempenadeira',
+  'Desempenadeira Dentada',
+  'Espaçador de Piso',
+  'Nível a Laser',
+  // Carpintaria/marcenaria
+  'Serra Circular',
+  'Formão',
+  // Armação
+  'Alicate de Armador',
+  'Dobradeira de Ferro',
 ]
+
+// Equipamentos típicos por profissional — usado para orientar a IA de
+// Planejamento (evita sugerir ferramenta errada, tipo solda/andaime pra
+// encanador). Cada profissão aponta só pro que ela de fato usa.
+const EQUIPAMENTOS_POR_PROFISSAO = {
+  'Mestre de Obra':  ['Trena', 'Nível a Laser'],
+  'Encarregado':     ['Trena', 'Nível a Laser'],
+  'Servente':        ['Pá', 'Enxada', 'Carrinho de Mão', 'Balde'],
+  'Pedreiro':        ['Colher de Pedreiro', 'Desempenadeira', 'Nível a Laser', 'Betoneira'],
+  'Armador':         ['Alicate de Armador', 'Dobradeira de Ferro'],
+  'Betoneiro':       ['Betoneira', 'Pá', 'Carrinho de Mão'],
+  'Carpinteiro':     ['Serra Circular', 'Martelo', 'Formão', 'Parafusadeira/Furadeira'],
+  'Bloqueiro':       ['Colher de Pedreiro', 'Nível a Laser'],
+  'Marceneiro':      ['Serra Circular', 'Parafusadeira/Furadeira', 'Formão'],
+  'Eletricista':     ['Alicate Universal', 'Multímetro', 'Detector de Tensão', 'Alicate Amperímetro', 'Parafusadeira/Furadeira'],
+  'Encanador':       ['Chave de Grifo', 'Solda PVC / Maçarico', 'Fita Veda-Rosca', 'Rosqueadora de Tubos'],
+  'Pintor':          ['Rolo e Pincel', 'Compressor/Pistola de Pintura', 'Lixadeira'],
+  'Azulejista':      ['Desempenadeira Dentada', 'Espaçador de Piso', 'Nível a Laser'],
+  'Gesseiro':        ['Desempenadeira', 'Lixadeira', 'Nível a Laser'],
+}
 
 function genUUID() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
@@ -190,13 +237,28 @@ function ActivityAIModal({ actName, actTipo, weekStart, weekEnd, currentWorkers,
         ? `Serviço: ${actName}. Tipo: ${actTipo}. Semanas: S${weekStart} a S${weekEnd}. Preencha com equipe e equipamentos típicos para esta atividade de construção civil.`
         : `Serviço: ${actName}. Tipo: ${actTipo}. Semanas: S${weekStart} a S${weekEnd}.\nDetalhes: ${desc}`
 
+      const equipPorProfissaoTxt = Object.entries(EQUIPAMENTOS_POR_PROFISSAO)
+        .map(([prof, eqs]) => `- ${prof}: ${eqs.join(', ')}`)
+        .join('\n')
+
       const system = `Você é um engenheiro sênior de obras civis especialista em planejamento de mão de obra e equipamentos.
 Com base na atividade descrita, sugira os profissionais e equipamentos necessários com quantidades realistas.
 
 Normas Leonette Engenharia:
 - Concreto: sempre dosado em obra com betoneira. Cimento CP-II-F-32.
 - Ferragem: gaiolas pré-armadas pelo fornecedor.
-- Equipamentos: vibradores de imersão, betoneiras, compactadores, escavadeiras, etc.
+
+REGRA MAIS IMPORTANTE — o equipamento tem que ser o da profissão certa, nunca genérico:
+cada profissional listado abaixo só usa as ferramentas/equipamentos da SUA especialidade.
+Encanador usa ferramenta de encanador (chave de grifo, solda de PVC, veda-rosca), eletricista
+usa ferramenta de eletricista (alicate universal, multímetro, detector de tensão), pedreiro usa
+ferramenta de pedreiro, e assim por diante — nunca misture (ex: não sugira "Máquina de Solda"
+elétrica de solda de metal, "Andaime" ou equipamento de terraplenagem pra um serviço hidráulico
+ou elétrico, a não ser que a descrição realmente peça isso). Se a atividade envolve mais de uma
+profissão, inclua o equipamento de cada uma delas, sem repetir à toa.
+
+Equipamento típico por profissional (use isso para decidir o equipment, não invente combinação):
+${equipPorProfissaoTxt}
 
 Profissionais disponíveis: ${PROFISSOES.join(', ')}
 Equipamentos disponíveis: ${EQUIPAMENTOS.join(', ')}
