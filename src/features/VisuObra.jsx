@@ -7,8 +7,28 @@ import {
 import { updateProject, fetchVisuAnalyses } from '../lib/supabase'
 import { Btn, Spinner, Alert, Icon } from '../components/ui'
 
-// Ícone da Lea (assistente IA da Leonette Engenharia) usado no lugar do emoji 🤖
-const LEA_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAqCAYAAADBNhlmAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAAEnQAABJ0Ad5mH3gAAARWSURBVFhH7ZZLKHR9HMe/GDFzxmWhCMMkKRSDRi6zcC8KuS6JjbKwJGWJURpZIgvZmBijKBERym3hnp1BCdNsqGEo+b2L9330nN/MmQt6XovnU6fmfL+/c/p0Ouc/f7+bmxvCD8aPiH60oD8Pfhp/Bb/KX8Gv8uMFv7TM3N/f4+TkBHd3d7BarVAqlYiKioJKpYJGo0FgYCC/xHfIR56enqinp4fUajXJ5XISBIESExOpoKCAMjMzKTIykuRyOYWEhFBpaSnt7e3xW/iET4Lr6+uUkJBAKpWKBgYGqLKykhYWFvgY6XQ6GhoaooaGBlIoFNTR0UEOh4OPeYXXguPj4yQIAnV3d5PdbiciopaWFlpcXOSjVFhYSOfn50REtLW1RSkpKaTT6chqtfJRj3j1kUxNTaGzsxPT09Po7++HIAh8RBKdToft7W2Eh4ejvLwcz8/PfMQtHgXPzs7Q3t6OwcFBVFRU8NorwsLCYDQa8fLygra2Nl67xaNgR0cHSkpK0NrayiufEAQBk5OTMJvN2Nra4rUkbgV3dnawv78PvV7Pq0+RlZWFuro6GAwGXkniVtBgMKCmpgaJiYm8+jRdXV1YWVnB6ekpr1wiKehwOLC0tITGxkZefYnU1FQkJydjbm6OVy6RFDw5OQERITc3l1dfRqvV4ujoiMcukRS0WCyIjY1FREQEr76MVquFxWLhsUskBW02G9RqNY+/BbVaDZvNxmOXuBVUKpU8/haUSiUeHh7gzT5FtJsZHR2F2WwGAFxcXOD29vb32W8nLy8PAQEBCA0NxfDwMGJiYviIWFCn0+Hw8FA88YeYn59HcXExj8WCj4+POD4+/ij1ej02NjY+zr+TsbExxMXFAQBCQ0Oh0Wj4CMAFOTk5OV4vqL5iNBpRWVnJYyckPxIAsFqtPAIAFBUV4eDgAJubm0hPT+c1+vr6cH19jZGREchkMl4Dbu7tBNt+iQgPDyeFQuF07O/vf8zMzMyIOo1GI7pHdXW10/UKhYJ6e3tFc1K4fYLx8fE8AgAEBQV9/FYoFKKO7xWDg4NF579IS0vjkUs+JfgduFpSXOFWsLS0lEcAgPf3d5e/8e8rIzrnPQBERUUhIyODxy5xKyi1g/79j/7g4EDUXV5e4vHxEQDw9vaGs7MzUQ8AZWVl8PPz47FL3C4zANDU1ITZ2VlRJpPJUF1dDbvdjuXlZVGH/55QVVWVVldXnTYF/v7+2N3dRWpqqiiXwqOgxWJBdnY2HA4Hrz5FW1sbhoaGeCyJR0EAMJlMaG5u5rHPpKWlYW1tDXK5nFeSuH0Hf1FfX4+uri4e+0R8fDxMJpNPcoCHhZozMTFBSqXSadH1dOTn55PNZuO38wqfBImIzs/PqampiQRBcBLhR1JSEo2Pj9Pr6yu/jdd49Q664ubmBmazGUtLS7i6usLd3R1CQkIQHR0NjUaD2tpaFBcXIyAggF/qE58W/FN49ZH8n/x4wX8ANssnbwYszxQAAAAASUVORK5CYII='
+// Ícone de robô (Fiscal Bot) em SVG inline — usa currentColor, então herda a
+// cor do texto ao redor e se adapta automaticamente entre tema claro/escuro,
+// em vez de uma imagem rasterizada com cor fixa.
+function RobotIcon({ size = 14, style = {} }) {
+  return (
+    <svg
+      width={size} height={size} viewBox="0 0 24 24" fill="none"
+      style={{ display: 'block', flexShrink: 0, ...style }}
+      aria-hidden="true"
+    >
+      <circle cx="5.5" cy="3.2" r="1.3" fill="currentColor" />
+      <circle cx="18.5" cy="3.2" r="1.3" fill="currentColor" />
+      <line x1="5.5" y1="4.5" x2="5.5" y2="7.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <line x1="18.5" y1="4.5" x2="18.5" y2="7.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <rect x="2.3" y="6.5" width="19.4" height="16.3" rx="5" stroke="currentColor" strokeWidth="1.9" />
+      <rect x="5.6" y="10" width="12.8" height="7.4" rx="3.3" fill="currentColor" />
+      <rect x="8.9" y="11.6" width="1.9" height="4.2" rx="0.95" fill="white" />
+      <rect x="13.2" y="11.6" width="1.9" height="4.2" rx="0.95" fill="white" />
+      <rect x="9.3" y="18.8" width="5.4" height="2" rx="1" fill="currentColor" />
+    </svg>
+  )
+}
 
 // Cor/label por nível de confiança da análise do Fiscal Bot (IA)
 const CONFIANCA_CFG = {
@@ -33,7 +53,7 @@ function FiscalBadge({ analysis }) {
           boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
           display: 'inline-flex', alignItems: 'center', gap: 3,
         }}>
-          <img src={LEA_ICON} alt="" style={{ width: 10, height: 11, display: 'block' }} />
+          <RobotIcon size={11} />
           {analysis.pct_estimado}%
         </span>
       )}
@@ -66,7 +86,7 @@ function FiscalAnalysisBlock({ analysis }) {
           fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 12, color: '#fff',
           letterSpacing: '0.04em', display: 'inline-flex', alignItems: 'center', gap: 6,
         }}>
-          <img src={LEA_ICON} alt="" style={{ width: 13, height: 14, display: 'block' }} />
+          <RobotIcon size={14} />
           FISCAL BOT (IA)
         </span>
         {analysis.pct_estimado !== null && analysis.pct_estimado !== undefined && (
@@ -397,7 +417,7 @@ function PhotoGallery({ obraId, obraName, onChangeObra, projectId }) {
           padding: '10px 14px', borderRadius: 10, marginBottom: 14,
           background: 'linear-gradient(90deg, #1a1a2e, #16213e)',
         }}>
-          <img src={LEA_ICON} alt="" style={{ width: 16, height: 17, display: 'block' }} />
+          <RobotIcon size={17} style={{ color: '#fff' }} />
           <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 12, color: '#fff', letterSpacing: '0.06em' }}>
             FISCAL BOT
           </span>
