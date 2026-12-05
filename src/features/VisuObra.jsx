@@ -1,14 +1,107 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { C, FONT_BODY, FONT_DISPLAY } from '../tokens'
 import {
   visuobra, signInVisuObra, signOutVisuObra, getVisuSession,
   fetchVisuObras, fetchVisuPhotos, getVisuPhotoUrl,
 } from '../lib/visuobra'
-import { updateProject } from '../lib/supabase'
+import { updateProject, fetchVisuAnalyses } from '../lib/supabase'
 import { Btn, Spinner, Alert, Icon } from '../components/ui'
 
+// Cor/label por nível de confiança da análise do Fiscal Bot (IA)
+const CONFIANCA_CFG = {
+  alta:  { cor: C.green,   label: 'Confiança alta'  },
+  media: { cor: C.amber,   label: 'Confiança média' },
+  baixa: { cor: C.gray400, label: 'Confiança baixa' },
+}
+
+// ─── Badge do Fiscal Bot sobre a miniatura da foto ───────────────────────────
+function FiscalBadge({ analysis }) {
+  if (!analysis) return null
+  const cfg = CONFIANCA_CFG[analysis.confianca] || CONFIANCA_CFG.baixa
+  return (
+    <div style={{
+      position: 'absolute', top: 6, left: 6, right: 6,
+      display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap',
+    }}>
+      {analysis.pct_estimado !== null && analysis.pct_estimado !== undefined && (
+        <span style={{
+          fontSize: 10, fontWeight: 700, color: '#fff', background: cfg.cor,
+          padding: '2px 7px', borderRadius: 10, fontFamily: FONT_BODY,
+          boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+        }}>
+          🤖 {analysis.pct_estimado}%
+        </span>
+      )}
+      {analysis.stagnation_alert && (
+        <span style={{
+          fontSize: 10, fontWeight: 700, color: '#fff', background: C.red,
+          padding: '2px 7px', borderRadius: 10, fontFamily: FONT_BODY,
+          boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+        }}>
+          ⚠️ Parado
+        </span>
+      )}
+    </div>
+  )
+}
+
+// ─── Bloco de análise do Fiscal Bot dentro do Lightbox ───────────────────────
+function FiscalAnalysisBlock({ analysis }) {
+  if (!analysis) return null
+  const cfg = CONFIANCA_CFG[analysis.confianca] || CONFIANCA_CFG.baixa
+
+  return (
+    <div style={{
+      marginTop: 14, textAlign: 'left', background: 'rgba(255,255,255,0.06)',
+      border: '1px solid rgba(255,255,255,0.12)', borderRadius: 10,
+      padding: '12px 14px', color: '#d1d5db', fontFamily: FONT_BODY, fontSize: 12.5,
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+        <span style={{
+          fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 12, color: '#fff',
+          letterSpacing: '0.04em',
+        }}>
+          🤖 FISCAL BOT (IA)
+        </span>
+        {analysis.pct_estimado !== null && analysis.pct_estimado !== undefined && (
+          <span style={{ fontSize: 11, fontWeight: 700, color: cfg.cor }}>
+            {analysis.pct_estimado}% da atividade
+          </span>
+        )}
+        <span style={{ fontSize: 10.5, color: cfg.cor }}>{cfg.label}</span>
+        {analysis.stagnation_alert && (
+          <span style={{ fontSize: 10.5, color: C.red, fontWeight: 700 }}>⚠️ sem avanço recente</span>
+        )}
+      </div>
+
+      {(analysis.etapa || analysis.sub_etapa) && (
+        <div style={{ marginBottom: 6 }}>
+          <strong style={{ color: '#fff' }}>{analysis.etapa}</strong>
+          {analysis.sub_etapa && <span> · {analysis.sub_etapa}</span>}
+        </div>
+      )}
+
+      {analysis.observacoes && <div style={{ marginBottom: 6 }}>{analysis.observacoes}</div>}
+
+      {Array.isArray(analysis.alertas) && analysis.alertas.length > 0 && (
+        <div style={{ marginTop: 6 }}>
+          {analysis.alertas.map((a, i) => (
+            <div key={i} style={{ color: '#fca5a5', fontSize: 11.5, marginBottom: 2 }}>⚠️ {a}</div>
+          ))}
+        </div>
+      )}
+
+      {Array.isArray(analysis.atividades_visiveis) && analysis.atividades_visiveis.length > 0 && (
+        <div style={{ marginTop: 6, fontSize: 11, color: '#9ca3af' }}>
+          {analysis.atividades_visiveis.join(' · ')}
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ─── Lightbox ────────────────────────────────────────────────────────────────
-function Lightbox({ photos, index, onClose, onNav }) {
+function Lightbox({ photos, index, onClose, onNav, analysisByUrl }) {
   useEffect(() => {
     const h = (e) => {
       if (e.key === 'Escape') onClose()
@@ -22,12 +115,14 @@ function Lightbox({ photos, index, onClose, onNav }) {
   const photo = photos[index]
   if (!photo) return null
   const url = getVisuPhotoUrl(photo.image_path)
+  const analysis = analysisByUrl?.get(url)
 
   return (
     <div onClick={onClose} style={{
       position: 'fixed', inset: 0, zIndex: 1000,
       background: 'rgba(0,0,0,0.93)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+      overflowY: 'auto',
     }}>
       {index > 0 && (
         <button onClick={(e) => { e.stopPropagation(); onNav(-1) }} style={{
@@ -40,7 +135,7 @@ function Lightbox({ photos, index, onClose, onNav }) {
       )}
       <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: '90vw', maxHeight: '90vh', textAlign: 'center' }}>
         <img src={url} alt={photo.titulo || ''} style={{
-          maxWidth: '100%', maxHeight: '80vh', borderRadius: 10,
+          maxWidth: '100%', maxHeight: '70vh', borderRadius: 10,
           objectFit: 'contain', boxShadow: '0 8px 40px rgba(0,0,0,0.6)',
         }} />
         {(photo.titulo || photo.descricao) && (
@@ -55,6 +150,7 @@ function Lightbox({ photos, index, onClose, onNav }) {
             {' · '}{index + 1}/{photos.length}
           </div>
         )}
+        <FiscalAnalysisBlock analysis={analysis} />
       </div>
       {index < photos.length - 1 && (
         <button onClick={(e) => { e.stopPropagation(); onNav(1) }} style={{
@@ -222,10 +318,11 @@ function ObraPicker({ userId, currentObraId, onSelect, onLogout }) {
 }
 
 // ─── Photo Gallery ────────────────────────────────────────────────────────────
-function PhotoGallery({ obraId, obraName, onChangeObra }) {
+function PhotoGallery({ obraId, obraName, onChangeObra, projectId }) {
   const [photos, setPhotos]       = useState([])
   const [loading, setLoading]     = useState(true)
   const [lightboxIdx, setLightboxIdx] = useState(null)
+  const [analyses, setAnalyses]   = useState([])
 
   useEffect(() => {
     if (!obraId) return
@@ -236,18 +333,46 @@ function PhotoGallery({ obraId, obraName, onChangeObra }) {
     })
   }, [obraId])
 
+  // Análises do Fiscal Bot (IA) geradas automaticamente a partir dessas fotos
+  useEffect(() => {
+    if (!projectId) return
+    fetchVisuAnalyses(projectId).then(({ data }) => setAnalyses(data || []))
+  }, [projectId])
+
+  // Mapa foto_url → análise mais recente daquela foto
+  const analysisByUrl = useMemo(() => {
+    const map = new Map()
+    for (const a of analyses) {
+      if (a.photo_url && !map.has(a.photo_url)) map.set(a.photo_url, a)
+    }
+    return map
+  }, [analyses])
+
+  // Atividades com alerta de estagnação, pela análise mais recente de cada uma
+  const stagnationAlerts = useMemo(() => {
+    const seen = new Map()
+    for (const a of analyses) {
+      if (!a.activity_id || seen.has(a.activity_id)) continue
+      seen.set(a.activity_id, a)
+    }
+    return [...seen.values()].filter(a => a.stagnation_alert)
+  }, [analyses])
+
+  const lastAnalysis = analyses[0]
+
   if (loading) return <div style={{ display: 'flex', justifyContent: 'center', padding: 48 }}><Spinner /></div>
 
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 18, color: C.black }}>
             📸 {obraName}
           </div>
           <div style={{ fontSize: 12, color: C.gray500, marginTop: 3 }}>
             {photos.length} foto{photos.length !== 1 ? 's' : ''} via VisuObra
+            {analyses.length > 0 && ` · ${analyses.length} analisada${analyses.length !== 1 ? 's' : ''} pelo Fiscal Bot`}
           </div>
         </div>
         <button onClick={onChangeObra} style={{
@@ -258,6 +383,35 @@ function PhotoGallery({ obraId, obraName, onChangeObra }) {
           🔄 Trocar obra
         </button>
       </div>
+
+      {/* Resumo do Fiscal Bot (IA) */}
+      {lastAnalysis && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+          padding: '10px 14px', borderRadius: 10, marginBottom: 14,
+          background: 'linear-gradient(90deg, #1a1a2e, #16213e)',
+        }}>
+          <span style={{ fontSize: 16 }}>🤖</span>
+          <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 12, color: '#fff', letterSpacing: '0.06em' }}>
+            FISCAL BOT
+          </span>
+          <span style={{ fontSize: 12, color: '#d1d5db' }}>
+            última leitura {new Date(lastAnalysis.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+            {lastAnalysis.etapa && ` · ${lastAnalysis.etapa}`}
+            {lastAnalysis.pct_estimado !== null && lastAnalysis.pct_estimado !== undefined && ` · ${lastAnalysis.pct_estimado}%`}
+          </span>
+        </div>
+      )}
+
+      {stagnationAlerts.length > 0 && (
+        <div style={{ marginBottom: 14 }}>
+          <Alert type="warning">
+            {stagnationAlerts.length === 1
+              ? 'O Fiscal Bot detectou uma atividade sem avanço visível nas últimas fotos analisadas.'
+              : `O Fiscal Bot detectou ${stagnationAlerts.length} atividades sem avanço visível nas últimas fotos analisadas.`}
+          </Alert>
+        </div>
+      )}
 
       {photos.length === 0 ? (
         <div style={{
@@ -273,26 +427,32 @@ function PhotoGallery({ obraId, obraName, onChangeObra }) {
           gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
           gap: 10,
         }}>
-          {photos.map((photo, idx) => (
-            <div
-              key={photo.id}
-              onClick={() => setLightboxIdx(idx)}
-              style={{
-                aspectRatio: '4/3', borderRadius: 8, overflow: 'hidden',
-                cursor: 'pointer', background: C.gray100,
-                transition: 'transform 0.15s',
-              }}
-              onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
-              onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-            >
-              <img
-                src={getVisuPhotoUrl(photo.image_path)}
-                alt={photo.titulo || ''}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                loading="lazy"
-              />
-            </div>
-          ))}
+          {photos.map((photo, idx) => {
+            const url = getVisuPhotoUrl(photo.image_path)
+            const analysis = analysisByUrl.get(url)
+            return (
+              <div
+                key={photo.id}
+                onClick={() => setLightboxIdx(idx)}
+                style={{
+                  position: 'relative',
+                  aspectRatio: '4/3', borderRadius: 8, overflow: 'hidden',
+                  cursor: 'pointer', background: C.gray100,
+                  transition: 'transform 0.15s',
+                }}
+                onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
+                onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
+              >
+                <img
+                  src={url}
+                  alt={photo.titulo || ''}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  loading="lazy"
+                />
+                <FiscalBadge analysis={analysis} />
+              </div>
+            )
+          })}
         </div>
       )}
 
@@ -302,6 +462,7 @@ function PhotoGallery({ obraId, obraName, onChangeObra }) {
           index={lightboxIdx}
           onClose={() => setLightboxIdx(null)}
           onNav={(d) => setLightboxIdx(i => Math.max(0, Math.min(photos.length - 1, i + d)))}
+          analysisByUrl={analysisByUrl}
         />
       )}
     </div>
@@ -396,6 +557,7 @@ export default function VisuObra({ project, onProjectUpdate }) {
           obraId={project.visuobra_obra_id}
           obraName={selectedObra?.nome || `Obra #${project.visuobra_obra_id}`}
           onChangeObra={() => setPhase('pick')}
+          projectId={project.id}
         />
       )}
     </div>

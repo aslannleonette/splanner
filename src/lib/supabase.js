@@ -29,6 +29,17 @@ export const signOut = () => supabase.auth.signOut()
 
 export const getSession = () => supabase.auth.getSession()
 
+// ─── VISU ANALYSES (Fiscal Bot IA) ─────────────────────────────────────────
+// Análises automáticas de progresso geradas pela IA a partir das fotos do
+// VisuObra (ver edge function visu-analyze). Uma por foto analisada.
+export const fetchVisuAnalyses = (projectId, limit = 200) =>
+  supabase
+    .from('visu_analyses')
+    .select('*')
+    .eq('project_id', projectId)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+
 // ─── PROJECTS ─────────────────────────────────────────────────────────────
 export const fetchProjects = (userId) =>
   supabase
