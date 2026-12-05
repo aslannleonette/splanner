@@ -26,6 +26,7 @@ import Reports from '../features/Reports'
 import VisuObra from '../features/VisuObra'
 import MobileNav from '../components/MobileNav'
 import useIsMobile from '../hooks/useIsMobile'
+import { RobotIcon, FiscalBotLivePanel } from '../features/FiscalBotLog'
 
 const TABS = [
   { key: 'cronograma',    label: 'Cronograma',     icon: 'calendar'      },
@@ -81,6 +82,7 @@ export default function Project() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [tab, setTab] = useState(location.state?.tab || 'cronograma')
+  const [fiscalBotOpen, setFiscalBotOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
 
@@ -467,6 +469,42 @@ export default function Project() {
             >
               <Icon name="edit" size={22} color={C.white} />
             </button>
+
+            {/* Floating Fiscal Bot button — narração ao vivo das fotos analisadas */}
+            {project.visuobra_obra_id && (
+              <button
+                onClick={() => setFiscalBotOpen(true)}
+                title="Fiscal Bot · narração ao vivo"
+                style={{
+                  position: 'fixed',
+                  bottom: isMobile ? 80 + 60 : 32 + 60,
+                  right: 24,
+                  width: 52,
+                  height: 52,
+                  borderRadius: '50%',
+                  background: '#1a1a2e',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  boxShadow: '0 4px 16px rgba(26,26,46,0.45)',
+                  zIndex: 100,
+                  transition: 'transform 0.15s, box-shadow 0.15s',
+                }}
+                onMouseEnter={e => { e.currentTarget.style.transform = 'scale(1.1)'; e.currentTarget.style.boxShadow = '0 6px 24px rgba(26,26,46,0.6)' }}
+                onMouseLeave={e => { e.currentTarget.style.transform = 'scale(1)'; e.currentTarget.style.boxShadow = '0 4px 16px rgba(26,26,46,0.45)' }}
+              >
+                <RobotIcon size={24} style={{ color: '#fff' }} />
+              </button>
+            )}
+
+            {fiscalBotOpen && (
+              <FiscalBotLivePanel
+                projectId={project.id}
+                onClose={() => setFiscalBotOpen(false)}
+              />
+            )}
           </>
         )}
 

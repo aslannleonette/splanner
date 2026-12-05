@@ -3,6 +3,7 @@ import { C, FONT_BODY, FONT_DISPLAY } from '../tokens'
 import { Btn, Badge, Alert, Spinner, Empty, Icon } from '../components/ui'
 import { calcCurrentWeek } from '../components/Gantt'
 import PhotoReportModal from './PhotoReportModal'
+import { FiscalBotReportSection } from './FiscalBotLog'
 import {
   exportPDF,
   exportExcel,
@@ -416,6 +417,8 @@ export default function Reports({ project, activities = [], materials = [], rdos
         userId={userId}
         onSaved={(report) => setSavedReports(prev => [report, ...prev])}
       />
+
+      <FiscalBotReportSection projectId={project?.id} />
 
       {/* Saved reports */}
       <div>
