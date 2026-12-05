@@ -7,6 +7,9 @@ import {
 import { updateProject, fetchVisuAnalyses } from '../lib/supabase'
 import { Btn, Spinner, Alert, Icon } from '../components/ui'
 
+// Ícone da Lea (assistente IA da Leonette Engenharia) usado no lugar do emoji 🤖
+const LEA_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAqCAYAAADBNhlmAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAAEnQAABJ0Ad5mH3gAAARWSURBVFhH7ZZLKHR9HMe/GDFzxmWhCMMkKRSDRi6zcC8KuS6JjbKwJGWJURpZIgvZmBijKBERym3hnp1BCdNsqGEo+b2L9330nN/MmQt6XovnU6fmfL+/c/p0Ouc/f7+bmxvCD8aPiH60oD8Pfhp/Bb/KX8Gv8uMFv7TM3N/f4+TkBHd3d7BarVAqlYiKioJKpYJGo0FgYCC/xHfIR56enqinp4fUajXJ5XISBIESExOpoKCAMjMzKTIykuRyOYWEhFBpaSnt7e3xW/iET4Lr6+uUkJBAKpWKBgYGqLKykhYWFvgY6XQ6GhoaooaGBlIoFNTR0UEOh4OPeYXXguPj4yQIAnV3d5PdbiciopaWFlpcXOSjVFhYSOfn50REtLW1RSkpKaTT6chqtfJRj3j1kUxNTaGzsxPT09Po7++HIAh8RBKdToft7W2Eh4ejvLwcz8/PfMQtHgXPzs7Q3t6OwcFBVFRU8NorwsLCYDQa8fLygra2Nl67xaNgR0cHSkpK0NrayiufEAQBk5OTMJvN2Nra4rUkbgV3dnawv78PvV7Pq0+RlZWFuro6GAwGXkniVtBgMKCmpgaJiYm8+jRdXV1YWVnB6ekpr1wiKehwOLC0tITGxkZefYnU1FQkJydjbm6OVy6RFDw5OQERITc3l1dfRqvV4ujoiMcukRS0WCyIjY1FREQEr76MVquFxWLhsUskBW02G9RqNY+/BbVaDZvNxmOXuBVUKpU8/haUSiUeHh7gzT5FtJsZHR2F2WwGAFxcXOD29vb32W8nLy8PAQEBCA0NxfDwMGJiYviIWFCn0+Hw8FA88YeYn59HcXExj8WCj4+POD4+/ij1ej02NjY+zr+TsbExxMXFAQBCQ0Oh0Wj4CMAFOTk5OV4vqL5iNBpRWVnJYyckPxIAsFqtPAIAFBUV4eDgAJubm0hPT+c1+vr6cH19jZGREchkMl4Dbu7tBNt+iQgPDyeFQuF07O/vf8zMzMyIOo1GI7pHdXW10/UKhYJ6e3tFc1K4fYLx8fE8AgAEBQV9/FYoFKKO7xWDg4NF579IS0vjkUs+JfgduFpSXOFWsLS0lEcAgPf3d5e/8e8rIzrnPQBERUUhIyODxy5xKyi1g/79j/7g4EDUXV5e4vHxEQDw9vaGs7MzUQ8AZWVl8PPz47FL3C4zANDU1ITZ2VlRJpPJUF1dDbvdjuXlZVGH/55QVVWVVldXnTYF/v7+2N3dRWpqqiiXwqOgxWJBdnY2HA4Hrz5FW1sbhoaGeCyJR0EAMJlMaG5u5rHPpKWlYW1tDXK5nFeSuH0Hf1FfX4+uri4e+0R8fDxMJpNPcoCHhZozMTFBSqXSadH1dOTn55PNZuO38wqfBImIzs/PqampiQRBcBLhR1JSEo2Pj9Pr6yu/jdd49Q664ubmBmazGUtLS7i6usLd3R1CQkIQHR0NjUaD2tpaFBcXIyAggF/qE58W/FN49ZH8n/x4wX8ANssnbwYszxQAAAAASUVORK5CYII='
+
 // Cor/label por nível de confiança da análise do Fiscal Bot (IA)
 const CONFIANCA_CFG = {
   alta:  { cor: C.green,   label: 'Confiança alta'  },
@@ -28,8 +31,10 @@ function FiscalBadge({ analysis }) {
           fontSize: 10, fontWeight: 700, color: '#fff', background: cfg.cor,
           padding: '2px 7px', borderRadius: 10, fontFamily: FONT_BODY,
           boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+          display: 'inline-flex', alignItems: 'center', gap: 3,
         }}>
-          🤖 {analysis.pct_estimado}%
+          <img src={LEA_ICON} alt="" style={{ width: 10, height: 11, display: 'block' }} />
+          {analysis.pct_estimado}%
         </span>
       )}
       {analysis.stagnation_alert && (
@@ -59,9 +64,10 @@ function FiscalAnalysisBlock({ analysis }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
         <span style={{
           fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 12, color: '#fff',
-          letterSpacing: '0.04em',
+          letterSpacing: '0.04em', display: 'inline-flex', alignItems: 'center', gap: 6,
         }}>
-          🤖 FISCAL BOT (IA)
+          <img src={LEA_ICON} alt="" style={{ width: 13, height: 14, display: 'block' }} />
+          FISCAL BOT (IA)
         </span>
         {analysis.pct_estimado !== null && analysis.pct_estimado !== undefined && (
           <span style={{ fontSize: 11, fontWeight: 700, color: cfg.cor }}>
@@ -391,7 +397,7 @@ function PhotoGallery({ obraId, obraName, onChangeObra, projectId }) {
           padding: '10px 14px', borderRadius: 10, marginBottom: 14,
           background: 'linear-gradient(90deg, #1a1a2e, #16213e)',
         }}>
-          <span style={{ fontSize: 16 }}>🤖</span>
+          <img src={LEA_ICON} alt="" style={{ width: 16, height: 17, display: 'block' }} />
           <span style={{ fontFamily: FONT_DISPLAY, fontWeight: 700, fontSize: 12, color: '#fff', letterSpacing: '0.06em' }}>
             FISCAL BOT
           </span>
